@@ -430,7 +430,82 @@ class BaseBuild {
         """
         FileManager.default.createFile(atPath: frameworkDir.path + "/Modules/module.modulemap", contents: modulemap.data(using: .utf8), attributes: nil)
         createPlist(path: frameworkDir.path + "/Info.plist", name: framework, minVersion: platform.minVersion, platform: platform.sdk)
+        try fixShallowBundles(framework: framework, platform: platform, frameworkDir: frameworkDir)
         return frameworkDir.path
+    }
+
+    // Fix shallow bundles for Xcode 26+, only for macOS frameworks
+    func fixShallowBundles(framework: String, platform: PlatformType, frameworkDir: URL) throws {
+        guard platform == .macos else { return }
+
+        let infoPlistPath = frameworkDir + "Info.plist"
+        let versionsPath = frameworkDir + "Versions"
+
+        var isDirectory: ObjCBool = false
+        let frameworkExists = FileManager.default.fileExists(atPath: frameworkDir.path, isDirectory: &isDirectory)
+        let hasInfoPlist = FileManager.default.fileExists(atPath: infoPlistPath.path)
+        let hasVersions = FileManager.default.fileExists(atPath: versionsPath.path, isDirectory: &isDirectory) && isDirectory.boolValue
+
+        if frameworkExists && hasInfoPlist && !hasVersions {
+            print("Fixing \(framework).framework bundle structure...")
+
+            let versionAPath = frameworkDir + ["Versions", "A"]
+            let versionAResourcesPath = versionAPath + "Resources"
+            try FileManager.default.createDirectory(at: versionAResourcesPath, withIntermediateDirectories: true, attributes: nil)
+
+            let newInfoPlistPath = versionAResourcesPath + "Info.plist"
+            try FileManager.default.moveItem(at: infoPlistPath, to: newInfoPlistPath)
+
+            let binaryPath = frameworkDir + framework
+            let newBinaryPath = versionAPath + framework
+            if FileManager.default.fileExists(atPath: binaryPath.path) {
+                try FileManager.default.moveItem(at: binaryPath, to: newBinaryPath)
+            }
+
+            let headersPath = frameworkDir + "Headers"
+            let newHeadersPath = versionAPath + "Headers"
+            if FileManager.default.fileExists(atPath: headersPath.path) {
+                try FileManager.default.moveItem(at: headersPath, to: newHeadersPath)
+            }
+
+            let modulesPath = frameworkDir + "Modules"
+            let newModulesPath = versionAPath + "Modules"
+            if FileManager.default.fileExists(atPath: modulesPath.path) {
+                try FileManager.default.moveItem(at: modulesPath, to: newModulesPath)
+            }
+
+            let licensePath = frameworkDir + "LICENSE"
+            if FileManager.default.fileExists(atPath: licensePath.path) {
+                let newLicensePath = versionAPath + "LICENSE"
+                try FileManager.default.moveItem(at: licensePath, to: newLicensePath)
+            }
+
+            let currentLinkPath = frameworkDir + ["Versions", "Current"]
+            try? FileManager.default.removeItem(at: currentLinkPath)
+            try FileManager.default.createSymbolicLink(atPath: currentLinkPath.path, withDestinationPath: "A")
+
+            let binaryLinkPath = frameworkDir + framework
+            try? FileManager.default.removeItem(at: binaryLinkPath)
+            try FileManager.default.createSymbolicLink(atPath: binaryLinkPath.path, withDestinationPath: "Versions/Current/\(framework)")
+
+            if FileManager.default.fileExists(atPath: newHeadersPath.path) {
+                let headersLinkPath = frameworkDir + "Headers"
+                try? FileManager.default.removeItem(at: headersLinkPath)
+                try FileManager.default.createSymbolicLink(atPath: headersLinkPath.path, withDestinationPath: "Versions/Current/Headers")
+            }
+
+            if FileManager.default.fileExists(atPath: newModulesPath.path) {
+                let modulesLinkPath = frameworkDir + "Modules"
+                try? FileManager.default.removeItem(at: modulesLinkPath)
+                try FileManager.default.createSymbolicLink(atPath: modulesLinkPath.path, withDestinationPath: "Versions/Current/Modules")
+            }
+
+            let resourcesLinkPath = frameworkDir + "Resources"
+            try? FileManager.default.removeItem(at: resourcesLinkPath)
+            try FileManager.default.createSymbolicLink(atPath: resourcesLinkPath.path, withDestinationPath: "Versions/Current/Resources")
+
+            print("\(framework).framework structure fixed")
+        }
     }
 
     func thinDir(library: Library, platform: PlatformType, arch: ArchType) -> URL {
@@ -601,13 +676,17 @@ class BaseBuild {
         }
         for framework in frameworks {
             // clean old files
-            try Utility.launch(path: "/bin/rm", arguments: ["-rf", "\(framework)*.xcframework.zip"], currentDirectoryURL: releaseDirPath)
-            try Utility.launch(path: "/bin/rm", arguments: ["-rf", "\(framework)*.checksum.txt"], currentDirectoryURL: releaseDirPath)
+            let directoryContents = try FileManager.default.contentsOfDirectory(atPath: releaseDirPath.path)
+            for item in directoryContents {
+                if item.hasPrefix(framework) && (item.hasSuffix(".xcframework.zip") || item.hasSuffix(".checksum.txt")) {
+                    try? FileManager.default.removeItem(at: releaseDirPath.appendingPathComponent(item))
+                }
+            }
 
             let XCFrameworkFile =  framework + ".xcframework"
             let zipFile = releaseDirPath + [framework + ".xcframework.zip"]
             let checksumFile = releaseDirPath + [framework + ".xcframework.checksum.txt"]
-            try Utility.launch(path: "/usr/bin/zip", arguments: ["-qr", zipFile.path, XCFrameworkFile], currentDirectoryURL: self.xcframeworkDirectoryURL)
+            try Utility.launch(path: "/usr/bin/zip", arguments: ["-qry", zipFile.path, XCFrameworkFile], currentDirectoryURL: self.xcframeworkDirectoryURL)
             Utility.shell("swift package compute-checksum \(zipFile.path) > \(checksumFile.path)")
 
             if BaseBuild.options.enableSplitPlatform {
@@ -618,7 +697,7 @@ class BaseBuild {
                     if FileManager.default.fileExists(atPath: XCFrameworkPath.path) {
                         let zipFile = releaseDirPath + [XCFrameworkName + ".xcframework.zip"]
                         let checksumFile = releaseDirPath + [XCFrameworkName + ".xcframework.checksum.txt"]
-                        try Utility.launch(path: "/usr/bin/zip", arguments: ["-qr", zipFile.path, XCFrameworkFile], currentDirectoryURL: self.xcframeworkDirectoryURL)
+                        try Utility.launch(path: "/usr/bin/zip", arguments: ["-qry", zipFile.path, XCFrameworkFile], currentDirectoryURL: self.xcframeworkDirectoryURL)
                         Utility.shell("swift package compute-checksum \(zipFile.path) > \(checksumFile.path)")
                     }
                 }
@@ -1195,6 +1274,18 @@ enum Utility {
             if let logURL = logURL {
                 // print log when run in GitHub Action
                 if ProcessInfo.processInfo.environment.keys.contains("GITHUB_ACTION") {
+                    if logURL.path.contains("FFmpeg") {
+                        let ffbuildLogURL = logURL
+                            .deletingPathExtension()
+                            .appendingPathComponent("ffbuild/config.log")
+                        if FileManager.default.fileExists(atPath: ffbuildLogURL.path) {
+                            if let content = String(data: try Data(contentsOf: ffbuildLogURL), encoding: .utf8) {
+                                print("############# \(ffbuildLogURL) CONTENT BEGIN #############")
+                                print(content)
+                                print("#############  \(ffbuildLogURL) CONTENT END #############")
+                            }
+                        }
+                    }
                     if let content = String(data: try Data(contentsOf: logURL), encoding: .utf8) {
                         print("############# \(logURL) CONTENT BEGIN #############")
                         print(content)
