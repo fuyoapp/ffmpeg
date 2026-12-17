@@ -2,97 +2,144 @@ name: Build and Release
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag name (default: normalized FFmpeg version)'
+        required: false
+        type: string
+        default: ''
+      try_run:
+        description: 'Build only without pushing Package.swift or creating a GitHub Release'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   build:
     permissions:
       contents: write
     runs-on: macos-latest
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check version to release
-        uses: jannekem/run-python-script-action@v1
-        with:
-          script: |
-            import re
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          import re
+          import textwrap
 
-            def normalize_version(version_string):
-              version_string = re.sub(r'[^.0-9]+|-.+', '', version_string)
-              parts = re.split(r'\.', version_string)
+          def normalize_version(version_string: str) -> str:
+              cleaned = re.sub(r"[^.0-9]+|-.+", "", version_string)
+              parts = cleaned.split(".")
               major = int(parts[0])
-              minor = int(parts[1]) if len(parts) > 1 else 0
-              patch = int(parts[2]) if len(parts) > 2 else 0
+              minor = int(parts[1]) if len(parts) > 1 and parts[1] else 0
+              patch = int(parts[2]) if len(parts) > 2 and parts[2] else 0
               return f"{major}.{minor}.{patch}"
 
-            file_path = './Sources/BuildScripts/XCFrameworkBuild/main.swift'
-            with open(file_path, 'r', encoding='utf-8') as file:
-              content = file.read()
+          def extract_version(content: str, lib: str) -> str:
+              match = re.search(rf'(case \.{re.escape(lib)}[^"]+?)"(.+?)"', content)
+              if not match:
+                  raise ValueError(f"Could not find version for {lib}")
+              return match.group(2)
 
-            ffmpegVersion = re.search(r'(case .FFmpeg[^"]+?)"(.+?)"', content).group(2)
-            assVersion = re.search(r'(case .libass[^"]+?)"(.+?)"', content).group(2)
-            smbclientVersion = re.search(r'(case .libsmbclient[^"]+?)"(.+?)"', content).group(2)
-            doviVersion = re.search(r'(case .libdovi[^"]+?)"(.+?)"', content).group(2)
+          with open("./Sources/BuildScripts/XCFrameworkBuild/main.swift", "r", encoding="utf-8") as f:
+              content = f.read()
 
-            print(f'ffmpeg version: {ffmpegVersion}')
-            print(f'ass version: {assVersion}')
-            print(f'smbclient version: {smbclientVersion}')
-            print(f'dovi version: {doviVersion}')
-            releaseVersion = '${{ github.event.inputs.version }}' or normalize_version(ffmpegVersion)
-            print(f'release version: {releaseVersion}')
-            set_env('RELEASE_VERSION', releaseVersion)
+          ffmpeg_version = extract_version(content, "FFmpeg")
+          ass_version = extract_version(content, "libass")
+          smbclient_version = extract_version(content, "libsmbclient")
+          dovi_version = extract_version(content, "libdovi")
 
-            with open('/tmp/RELEASE_NOTE.txt', 'w', encoding='utf-8') as file:
-              file.write(f'''
-              * ffmpeg version: {ffmpegVersion} ([changelog](https://github.com/FFmpeg/FFmpeg/blob/{ffmpegVersion}/Changelog))
-              * ass version: v{assVersion}
-              * smbclient version: v{smbclientVersion}
-              * dovi version: v{doviVersion}
-              ''')
+          input_version = os.environ.get("INPUT_VERSION", "").strip()
+          release_version = input_version or normalize_version(ffmpeg_version)
 
+          print(f"ffmpeg version: {ffmpeg_version}")
+          print(f"ass version: {ass_version}")
+          print(f"smbclient version: {smbclient_version}")
+          print(f"dovi version: {dovi_version}")
+          print(f"release version: {release_version}")
 
-      - name: Install dependencies
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"BUILD_VERSION={ffmpeg_version}\n")
+              env_file.write(f"RELEASE_VERSION={release_version}\n")
+
+          release_note = textwrap.dedent(f"""\
+              * ffmpeg version: {ffmpeg_version} ([changelog](https://github.com/FFmpeg/FFmpeg/blob/{ffmpeg_version}/Changelog))
+              * ass version: v{ass_version}
+              * smbclient version: v{smbclient_version}
+              * dovi version: v{dovi_version}
+          """)
+          note_path = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "RELEASE_NOTE.txt")
+          with open(note_path, "w", encoding="utf-8") as f:
+              f.write(release_note)
+          EOF
+
+      - name: Setup Xcode version
+        uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      - name: Show Xcode info
         run: |
-          brew install autoconf
-          brew install automake
-          brew install libtool
-          python -m pip install meson==1.4.2
-          brew install ninja
-          brew install rename
-
-      - name: Setup Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          xcodebuild -version
           xcodebuild -showsdks
 
-      - name: Build version
+      - name: Install dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          make build version=${{ env.RELEASE_VERSION }}
+          pkgs=()
+          command -v pkg-config >/dev/null || pkgs+=(pkg-config)
+          command -v wget >/dev/null || pkgs+=(wget)
+          command -v nasm >/dev/null || pkgs+=(nasm)
+          command -v sdl2-config >/dev/null || pkgs+=(sdl2)
+          if [ ${#pkgs[@]} -gt 0 ]; then
+            brew install "${pkgs[@]}"
+          fi
+
+      - name: Build version
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          make build version="${RELEASE_VERSION}"
 
       - name: Update Package.swift
         run: |
-          rm -rf ./Package.swift
           cp -f ./dist/release/Package.swift ./Package.swift
 
       - name: Push Package.swift
-        uses: EndBug/add-and-commit@v9
+        if: ${{ !inputs.try_run }}
+        uses: EndBug/add-and-commit@v11
         with:
           default_author: github_actions
-          add: |
-            - Package.swift
+          add: Package.swift
           message: "chore: bump version to ${{ env.RELEASE_VERSION }}"
           push: "origin HEAD:${{ github.ref_name }}"
-          
+
       - name: Upload binary to GitHub Release
-        uses: softprops/action-gh-release@v2
+        if: ${{ !inputs.try_run }}
+        uses: softprops/action-gh-release@v3
         with:
-          name: ${{ contains(env.RELEASE_VERSION, '-') && env.RELEASE_VERSION || env.BUILD_VERSION }}
+          name: ${{ env.RELEASE_VERSION }}
           tag_name: ${{ env.RELEASE_VERSION }}
+          target_commitish: ${{ github.ref_name }}
           files: |
             ./dist/release/*.txt
             ./dist/release/*.zip
           prerelease: ${{ contains(env.RELEASE_VERSION, '-') }}
-          body_path: /tmp/RELEASE_NOTE.txt
+          body_path: ${{ runner.temp }}/RELEASE_NOTE.txt
           generate_release_notes: true
           fail_on_unmatched_files: true
-          
+
