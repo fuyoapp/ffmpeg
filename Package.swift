@@ -103,8 +103,8 @@ let package = Package(
 
         .binaryTarget(
             name: "Libass",
-            url: "https://github.com/mpvkit/libass-build/releases/download/0.17.4/Libass.xcframework.zip",
-            checksum: "1e41f5a69c74f6c6407aab84a65ccd0b34e73fa44465f488f99bf22bd61b070d"
+            url: "https://github.com/mpvkit/libass-build/releases/download/0.17.5/Libass.xcframework.zip",
+            checksum: "3f4c576d2818ceb4544aa2a20e1f55846511c5e706fd19adc3ea9fd842270498"
         ),
 
         .binaryTarget(
@@ -145,38 +145,38 @@ let package = Package(
 
         .binaryTarget(
             name: "Libavcodec",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libavcodec.xcframework.zip",
-            checksum: "bc9f802f9f09f92e5b3992975ec374e786ff08b51611e60c5c89f08626d1ee10"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libavcodec.xcframework.zip",
+            checksum: "824144a6597ae4fb2e2c5eb55e2ffe6913b28246a57f0d91833b7091527464bc"
         ),
         .binaryTarget(
             name: "Libavdevice",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libavdevice.xcframework.zip",
-            checksum: "4e346e5aa7708ee9fd0566492af72b5c2131b9b498a525bc8e92b7b8f4755ef6"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libavdevice.xcframework.zip",
+            checksum: "aaa299fbd9b5f19b6919bd13c0bcedb3845bfb921e91e0b8373901e5e88c8619"
         ),
         .binaryTarget(
             name: "Libavformat",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libavformat.xcframework.zip",
-            checksum: "f0f7d0c20a92d8789b98cddf690f0dd9cb409554f55cfa0df54208d551dde3f2"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libavformat.xcframework.zip",
+            checksum: "3160f02be647bd2c898a19df5f8a75e1974ee325543ec3dfba8a93e17cea9c5e"
         ),
         .binaryTarget(
             name: "Libavfilter",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libavfilter.xcframework.zip",
-            checksum: "061d192555743bfe2494102a05c96400a3a06a69e93471e40eb4aad7096cee97"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libavfilter.xcframework.zip",
+            checksum: "e83686eb8ec3a73e73b477f2ceb54532dc343c4532369fabdede005fe9b667a0"
         ),
         .binaryTarget(
             name: "Libavutil",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libavutil.xcframework.zip",
-            checksum: "1c56c3ae773d8de4fa32a669f8d544b6ec1aecdd33dddee6567b4165da9f2769"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libavutil.xcframework.zip",
+            checksum: "8c711d433c4ed995b68d19316d0e95326a99584eed4b2ac81d46737af1264ec4"
         ),
         .binaryTarget(
             name: "Libswresample",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libswresample.xcframework.zip",
-            checksum: "d712401c2da436e1306dd60a112eee7d15c1f9860c660d314fabdbd3946bc8c8"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libswresample.xcframework.zip",
+            checksum: "938c3d44c50ada2f380517ee630c69051d946e82325425b6b4dbbae9c5612ebf"
         ),
         .binaryTarget(
             name: "Libswscale",
-            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/8.1.2/Libswscale.xcframework.zip",
-            checksum: "745f6c054b51628ffac5ceacf1bef213eea976dd2aa457989d3e5ce0eac97dcc"
+            url: "https://github.com/onepiece-studio/ffmpeg/releases/download/9.1.0/Libswscale.xcframework.zip",
+            checksum: "6d88803e88d7cf2a4a68de6cf6ab57b51805d98ac409b1405ceed1eca28e928a"
         ),
         //AUTO_GENERATE_TARGETS_END//
     ]
